@@ -57,7 +57,7 @@ main{max-width:640px;margin:0 auto;padding:14px}
   <div id="map"></div>
   <div id="drv" class="hide">
     <div class="card"><div class="big" id="gpsState">البث متوقف</div>
-      <div class="acts"><button class="g" id="gps">بدء بث الموقع (GPS)</button><button class="o" id="pin">تغيير الرقم السري</button></div>
+      <div class="acts"><button class="g" id="gps">بدء بث الموقع (GPS)</button><button class="o" id="pin">تغيير الرقم السري</button><button class="o" onclick="shareSetup()">🔗 رابط إعداد الأجهزة</button></div>
       <div class="mut">سيب الشاشة مفتوحة والتطبيق قدّامك طول الرحلة.</div></div>
     <div class="card"><b>الرحلة</b><div class="acts"><button id="tam" onclick="trip('am')">🌅 رحلة الصباح</button><button id="tpm" onclick="trip('pm')">🏠 رحلة العودة</button><button class="g" id="bulk" onclick="done()"></button></div>
       <div class="mut">اختار الرحلة في أول كل مشوار، وبعدين سجّل ركوب كل طفل.</div></div>
@@ -79,7 +79,10 @@ main{max-width:640px;margin:0 auto;padding:14px}
 const $=s=>document.querySelector(s), esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const CENTER=[30.1396,31.7126], NEAR=500, STALE=90000;
 let S={kids:{}}, role='tab1', sess=JSON.parse(localStorage.sess||'null'), fb=null, map, busM, homeM={}, pick=false, watch=null, wake=null, notified=false;
-const fbUrl=localStorage.fburl;
+const FB_DEFAULT='https://bus-badr-default-rtdb.firebaseio.com';
+const hm=location.hash.match(/fb=([^&]+)/);
+if(hm){try{const u=decodeURIComponent(hm[1]);if(/^https:\/\/[^\s]+(firebaseio\.com|firebasedatabase\.app)/.test(u))localStorage.fburl=u.replace(/\/$/,'')}catch{}history.replaceState(null,'',location.pathname)}
+const fbUrl=localStorage.fburl||FB_DEFAULT;
 if(fbUrl&&window.firebase){try{firebase.initializeApp({databaseURL:fbUrl});fb=firebase.database().ref('bus-app');
  fb.on('value',s=>{S=s.val()||{};S.kids=S.kids||{};render()});}catch(e){fb=null}}
 else{S=JSON.parse(localStorage.busS||'{"kids":{}}');addEventListener('storage',()=>{S=JSON.parse(localStorage.busS);render()})}
@@ -146,8 +149,10 @@ $('#add').onclick=()=>{const n=$('#kn').value.trim();if(!n)return;const fam=$('#
   const c=newCode();sha(c).then(h=>{
     const codes=JSON.parse(localStorage.codes||'{}');codes[id]=c;localStorage.codes=JSON.stringify(codes);
     put('kids/'+id,{name:n,ch:h,st:'wait',ab:false});$('#kn').value='';share(n,c)})};
+const setupLink=()=>location.href.split('#')[0]+(localStorage.fburl?'#fb='+encodeURIComponent(localStorage.fburl):'');
+window.shareSetup=()=>fb?open('https://wa.me/?text='+encodeURIComponent('افتح الرابط ده مرة واحدة على الموبايل عشان يتصل بتطبيق باص بدر:\n'+setupLink())):alert('فعّل Firebase الأول من ⚙️');
 function share(n,c){if(confirm(`كود دخول ${n}: ${c}\nتبعته لولي الأمر على واتساب؟`))
-  open('https://wa.me/?text='+encodeURIComponent(`كود دخول ${n} في تطبيق باص بدر: ${c}\n${location.href.split('#')[0]}`))}
+  open('https://wa.me/?text='+encodeURIComponent(`كود دخول ${n} في تطبيق باص بدر: ${c}\n${setupLink()}`))}
 window.st=(id,v)=>{const t=Date.now();put(`kids/${id}/st`,v);put(`kids/${id}/sts`,t);if(v!='wait'&&S.kids[id])put(`log/${today()}/${t}_${id}`,{i:id,n:S.kids[id].name,s:v,ts:t,tr:S.trip||'am'})};
 window.del=id=>confirm('حذف الطفل؟')&&put('kids/'+id,null);
 window.reCode=async id=>{const c=newCode(),h=await sha(c),old=S.kids[id].ch,codes=JSON.parse(localStorage.codes||'{}');
