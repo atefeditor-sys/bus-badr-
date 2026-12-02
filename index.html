@@ -6,7 +6,7 @@
 <title>باص بدر</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#23272e">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
@@ -169,7 +169,7 @@ window.selKid=i=>{sess.id=i;localStorage.sess=JSON.stringify(sess);render.f=0;re
 function notify(t,b){const e=$('#b-evt');e.textContent='🔔 '+b;e.classList.add('show');navigator.vibrate?.([300,150,300]);
   if(!('Notification'in window)||Notification.permission!='granted')return;
   const sw=navigator.serviceWorker;
-  if(sw&&sw.controller)sw.ready.then(r=>r.showNotification(t,{body:b,icon:'icons/icon-192.png'}));
+  if(sw&&sw.controller)sw.ready.then(r=>r.showNotification(t,{body:b,icon:'icon-192.png'}));
   else try{new Notification(t,{body:b})}catch{}}
 window.setPick=()=>{pick=true;render()};
 
