@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>باص بدر</title>
+<title>Badr Bus</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#23272e">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -34,12 +34,13 @@ main{max-width:640px;margin:0 auto;padding:14px}
 .card{background:#fff;border:2px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}
 .big{font-size:22px;font-weight:900}.mut{color:var(--mut);font-size:14px}
 .bm{font-size:28px;filter:drop-shadow(0 2px 2px #0006)}
+.sch-logo{width:38px;height:38px;object-fit:contain;border-radius:8px;background:#fff;border:2px solid var(--road);padding:2px;box-shadow:0 2px 6px #0004}
 .hide{display:none!important}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 </style>
 </head>
 <body>
-<header><h1>باص<b>بدر</b></h1><button class="l" id="gear" title="إعدادات Firebase">⚙️</button><button class="l hide" id="out">خروج</button></header>
+<header><h1><span dir="ltr">Badr<b>Bus</b></span></h1><button class="l" id="gear" title="إعدادات Firebase">⚙️</button><button class="l hide" id="out">خروج</button></header>
 <main>
 <section id="login">
   <div class="tabs"><button id="t1" class="on">السواق / المشرفة</button><button id="t2">ولي أمر</button></div>
@@ -78,6 +79,7 @@ main{max-width:640px;margin:0 auto;padding:14px}
 <script>
 const $=s=>document.querySelector(s), esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const CENTER=[30.1396,31.7126], NEAR=500, STALE=90000;
+const SCHOOL_LOGO='school-logo.png';
 let S={kids:{}}, role='tab1', sess=JSON.parse(localStorage.sess||'null'), fb=null, map, busM, homeM={}, pick=false, watch=null, wake=null, notified=false;
 const FB_DEFAULT='https://bus-badr-default-rtdb.firebaseio.com';
 const hm=location.hash.match(/fb=([^&]+)/);
@@ -131,6 +133,10 @@ function initMap(){if(map)return;map=L.map('map').setView(CENTER,13);
   if(pickS&&sess?.r=='d'){put('school',{lat:e.latlng.lat,lng:e.latlng.lng});pickS=false;render();return}
   if(pick&&sess?.r=='p'){(sess.ids||[sess.id]).forEach(i=>{put(`kids/${i}/lat`,e.latlng.lat);put(`kids/${i}/lng`,e.latlng.lng)});pick=false;render()}})}
 const icon=e=>L.divIcon({html:`<div class="bm">${e}</div>`,className:'',iconSize:[30,30],iconAnchor:[15,15]});
+const schoolIcon=()=>L.divIcon({
+  html:`<img class="sch-logo" src="${esc(SCHOOL_LOGO)}" alt="لوجو المدرسة" onerror="this.outerHTML='<div class=bm>🏫</div>'">`,
+  className:'',iconSize:[38,38],iconAnchor:[19,19]
+});
 
 // gps
 async function startGps(){
@@ -151,9 +157,9 @@ $('#add').onclick=()=>{const n=$('#kn').value.trim();if(!n)return;const fam=$('#
     const codes=JSON.parse(localStorage.codes||'{}');codes[id]=c;localStorage.codes=JSON.stringify(codes);
     put('kids/'+id,{name:n,ch:h,st:'wait',ab:false});$('#kn').value='';share(n,c)})};
 const setupLink=()=>location.href.split('#')[0]+(localStorage.fburl?'#fb='+encodeURIComponent(localStorage.fburl):'');
-window.shareSetup=()=>fb?open('https://wa.me/?text='+encodeURIComponent('افتح الرابط ده مرة واحدة على الموبايل عشان يتصل بتطبيق باص بدر:\n'+setupLink())):alert('فعّل Firebase الأول من ⚙️');
+window.shareSetup=()=>fb?open('https://wa.me/?text='+encodeURIComponent('افتح الرابط ده مرة واحدة على الموبايل عشان يتصل بتطبيق Badr Bus:\n'+setupLink())):alert('فعّل Firebase الأول من ⚙️');
 function share(n,c){if(confirm(`كود دخول ${n}: ${c}\nتبعته لولي الأمر على واتساب؟`))
-  open('https://wa.me/?text='+encodeURIComponent(`كود دخول ${n} في تطبيق باص بدر: ${c}\n${setupLink()}`))}
+  open('https://wa.me/?text='+encodeURIComponent(`كود دخول ${n} في تطبيق Badr Bus: ${c}\n${setupLink()}`))}
 window.st=(id,v)=>{const t=Date.now();put(`kids/${id}/st`,v);put(`kids/${id}/sts`,t);if(v!='wait'&&S.kids[id])put(`log/${today()}/${t}_${id}`,{i:id,n:S.kids[id].name,s:v,ts:t,tr:S.trip||'am'})};
 window.del=id=>confirm('حذف الطفل؟')&&put('kids/'+id,null);
 window.reCode=async id=>{const c=newCode(),h=await sha(c),old=S.kids[id].ch,codes=JSON.parse(localStorage.codes||'{}');
@@ -189,14 +195,14 @@ function render(){
   const am=(S.trip||'am')=='am';
   if(sess.r=='p'&&!S.kids[sess.id]){if(Object.keys(S.kids).length||fb){sess=null;localStorage.removeItem('sess');return render()}}
   initMap();setTimeout(()=>map.invalidateSize(),50);
-  const bus=S.bus,live=bus&&bus.live&&bus.lat;
-  if(live){busM?busM.setLatLng([bus.lat,bus.lng]):busM=L.marker([bus.lat,bus.lng],{icon:icon('🚌')}).addTo(map)}
+  const bus=S.bus,hasBus=!!(bus&&bus.lat!=null&&bus.lng!=null),live=!!(hasBus&&bus.live);
+  if(hasBus){busM?busM.setLatLng([bus.lat,bus.lng]):busM=L.marker([bus.lat,bus.lng],{icon:icon('🚌')}).addTo(map).bindTooltip(live?'الباص مباشر':'آخر موقع للباص')}
   else if(busM){busM.remove();busM=null}
-  {const s=sch(),q=[s.lat,s.lng];schM?schM.setLatLng(q):schM=L.marker(q,{icon:icon('🏫')}).addTo(map).bindTooltip(SCHOOL_NAME)}
+  {const s=sch(),q=[s.lat,s.lng];schM?schM.setLatLng(q):schM=L.marker(q,{icon:schoolIcon()}).addTo(map).bindTooltip(SCHOOL_NAME)}
   const show=sess.r=='d'?Object.entries(S.kids):[[sess.id,S.kids[sess.id]]].filter(x=>x[1]);
   Object.keys(homeM).forEach(k=>{if(!show.find(s=>s[0]==k)){homeM[k].remove();delete homeM[k]}});
   show.forEach(([id,k])=>{if(k.lat==null)return;const m=homeM[id];m?m.setLatLng([k.lat,k.lng]):homeM[id]=L.marker([k.lat,k.lng],{icon:icon('🏠')}).addTo(map).bindTooltip(k.name)});
-  $('#b-stale').classList.toggle('show',!!(bus&&bus.live&&Date.now()-bus.ts>STALE));
+  $('#b-stale').classList.toggle('show',!!(live&&bus.ts&&Date.now()-bus.ts>STALE));
   $('#drv').classList.toggle('hide',sess.r!='d');$('#par').classList.toggle('hide',sess.r!='p');
   if(sess.r=='d'){
     $('#gpsState').textContent=watch!=null?'🟢 البث شغّال':'البث متوقف';
@@ -221,12 +227,12 @@ function render(){
       dm=am?`الباص هيوصل بعد حوالي ${e} دقيقة. جهّز ${q.name} 🎒`:`الباص قرّب من البيت (حوالي ${e} دقيقة). استقبل ${q.name}`,
       nk='n_'+i+today()+(am?'a':'p'),seen=localStorage['s_'+i],
       em={on:am?'ركب الباص':'ركب باص العودة',school:'وصل المدرسة ✅',off:'نزل من الباص ✅'}[q.st];
-      if(due){dueMsg+=(dueMsg?' • ':'')+dm;if(!localStorage[nk]){localStorage[nk]=1;notify('باص بدر',dm)}}
-      if(q.sts&&String(q.sts)!==seen){localStorage['s_'+i]=q.sts;if(seen!==undefined&&em&&Date.now()-q.sts<6*3600e3)notify('باص بدر',q.name+' '+em)}});
+      if(due){dueMsg+=(dueMsg?' • ':'')+dm;if(!localStorage[nk]){localStorage[nk]=1;notify('Badr Bus',dm)}}
+      if(q.sts&&String(q.sts)!==seen){localStorage['s_'+i]=q.sts;if(seen!==undefined&&em&&Date.now()-q.sts<6*3600e3)notify('Badr Bus',q.name+' '+em)}});
     $('#b-near').textContent=dueMsg?'🚌 '+dueMsg:'';$('#b-near').classList.toggle('show',!!dueMsg);
     const mk='m_'+ids[0],ms=localStorage[mk];
     if(S.msg&&S.msg.ts&&String(S.msg.ts)!==ms){localStorage[mk]=S.msg.ts;if(ms!==undefined&&Date.now()-S.msg.ts<3*3600e3)notify('رسالة من السواق',S.msg.t)}
-    const k=S.kids[sess.id];let txt='السواق لسه ما بدأش البث.',d=null;
+    const k=S.kids[sess.id];let txt=hasBus?'آخر موقع للباص ظاهر على الخريطة، وبانتظار بدء البث المباشر.':'السواق لسه ما بدأش البث.',d=null;
     if(live&&k.lat!=null){d=dist(bus.lat,bus.lng,k.lat,k.lng);txt=`الباص على بعد ${fmt(d)}، حوالي ${Math.max(1,Math.round(d/(bus.sp>2?bus.sp:6.9)/60))} دقيقة`}
     else if(live)txt='الباص شغّال. حدد موقع بيتك على الخريطة عشان نحسب المسافة.';
     const stt={wait:'مستني الباص',on:'راكب الباص',school:'في المدرسة ✅',off:'نزل من الباص ✅'}[k.st||'wait'];
@@ -237,7 +243,7 @@ function render(){
       <div class="acts"><button class="y" onclick="setPick()">${k.lat==null?'حدد بيتي على الخريطة':'غيّر موقع بيتي'}</button><button class="o" onclick="useMe()">📍 موقعي الحالي</button>
       <button class="${isAb(k)?'g':'r'}" onclick="ab('${sess.id}',${!isAb(k)})">${isAb(k)?'إلغاء الغياب':'تسجيل غياب اليوم'}</button></div>
       ${mine.length?'<div style="margin-top:10px"><b>النهارده</b>'+mine.map(x=>`<div class="row"><span class="n">${lab[x.s]}</span><span class="mut">${tm(x.ts)}</span></div>`).join('')+'</div>':''}</div>`;
-    if(live&&k.lat!=null&&!render.f){render.f=1;map.fitBounds([[bus.lat,bus.lng],[k.lat,k.lng]],{padding:[40,40]})}
+    if(hasBus&&k.lat!=null&&!render.f){render.f=1;map.fitBounds([[bus.lat,bus.lng],[k.lat,k.lng]],{padding:[40,40]})}
   }
 }
 setInterval(()=>sess&&render(),5000);
