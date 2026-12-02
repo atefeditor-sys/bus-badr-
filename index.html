@@ -53,14 +53,21 @@ main{max-width:640px;margin:0 auto;padding:14px}
 <section id="app" class="hide">
   <div id="b-stale" class="banner bad">⚠️ البث متوقف من أكتر من 90 ثانية. اتأكد إن موبايل السواق شغّال والتطبيق مفتوح.</div>
   <div id="b-near" class="banner ok"></div>
+  <div id="b-evt" class="banner ok" onclick="this.classList.remove('show')"></div>
   <div id="map"></div>
   <div id="drv" class="hide">
     <div class="card"><div class="big" id="gpsState">البث متوقف</div>
       <div class="acts"><button class="g" id="gps">بدء بث الموقع (GPS)</button><button class="o" id="pin">تغيير الرقم السري</button></div>
       <div class="mut">سيب الشاشة مفتوحة والتطبيق قدّامك طول الرحلة.</div></div>
+    <div class="card"><b>الرحلة</b><div class="acts"><button id="tam" onclick="trip('am')">🌅 رحلة الصباح</button><button id="tpm" onclick="trip('pm')">🏠 رحلة العودة</button><button class="g" id="bulk" onclick="done()"></button></div>
+      <div class="mut">اختار الرحلة في أول كل مشوار، وبعدين سجّل ركوب كل طفل.</div></div>
     <div class="card"><b>إضافة طفل</b>
-      <div class="acts"><input id="kn" placeholder="اسم الطفل" style="flex:1"><button class="y" id="add">إضافة</button></div></div>
+      <div class="acts"><input id="kn" placeholder="اسم الطفل" style="flex:1"><select id="kfam" style="font:inherit;padding:10px;border-radius:10px;border:2px solid var(--line)"></select><button class="y" id="add">إضافة</button></div></div>
+    <div class="card"><b>رسالة للأهالي</b><div class="acts"><button class="o" onclick="sendMsg('متأخرين حوالي 10 دقايق')">⏱ متأخرين 10 دقايق</button><button class="r" onclick="sendMsg('🚨 طوارئ: اتصلوا بالسواق فوراً')">🚨 طوارئ</button><button class="o" onclick="sendMsg()">✉️ رسالة</button></div></div>
+    <div class="card"><b>المدرسة</b> <span class="mut" id="schS"></span><div class="acts"><button class="o" onclick="pickSch()">🏫 حدد على الخريطة</button><button class="o" onclick="schMe()">📍 المدرسة = موقعي</button></div>
+      <div class="mut">في رحلة الصباح، لما الباص يوصل المدرسة بيتسجّل وصول كل الركّاب تلقائياً.</div></div>
     <div class="card" id="klist"></div>
+    <div class="card" id="logc"></div>
   </div>
   <div id="par" class="hide"></div>
 </section>
@@ -100,9 +107,9 @@ $('#go').onclick=async()=>{
     if(!ok)return alert('الرقم السري غلط');
     sess={r:'d'};save();if(!S.pinHash)setTimeout(changePin,300);
   }else{
-    const id=Object.keys(S.kids).find(k=>S.kids[k].ch==h);
+    const ids=Object.keys(S.kids).filter(k=>S.kids[k].ch==h),id=ids[0];
     if(!id)return alert('الكود غلط');
-    sess={r:'p',id};save();
+    sess={r:'p',id,ids};save();
   }
 };
 function save(){localStorage.sess=JSON.stringify(sess);$('#cred').value='';render()}
@@ -116,13 +123,15 @@ $('#pin').onclick=changePin;
 // map
 function initMap(){if(map)return;map=L.map('map').setView(CENTER,13);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap',maxZoom:19}).addTo(map);
-  map.on('click',e=>{if(pick&&sess?.r=='p'){put(`kids/${sess.id}/lat`,e.latlng.lat);put(`kids/${sess.id}/lng`,e.latlng.lng);pick=false;render()}})}
+  map.on('click',e=>{
+  if(pickS&&sess?.r=='d'){put('school',{lat:e.latlng.lat,lng:e.latlng.lng});pickS=false;render();return}
+  if(pick&&sess?.r=='p'){(sess.ids||[sess.id]).forEach(i=>{put(`kids/${i}/lat`,e.latlng.lat);put(`kids/${i}/lng`,e.latlng.lng)});pick=false;render()}})}
 const icon=e=>L.divIcon({html:`<div class="bm">${e}</div>`,className:'',iconSize:[30,30],iconAnchor:[15,15]});
 
 // gps
 async function startGps(){
   if(!navigator.geolocation)return alert('الجهاز مش بيدعم GPS');
-  watch=navigator.geolocation.watchPosition(p=>put('bus',{lat:p.coords.latitude,lng:p.coords.longitude,ts:Date.now(),live:true}),
+  watch=navigator.geolocation.watchPosition(p=>{put('bus',{lat:p.coords.latitude,lng:p.coords.longitude,ts:Date.now(),live:true,sp:p.coords.speed||0});autoSchool(p.coords)},
     e=>alert('تعذر تحديد الموقع: '+e.message),{enableHighAccuracy:true,maximumAge:5000});
   try{wake=await navigator.wakeLock?.request('screen')}catch{}
   render()}
@@ -131,29 +140,50 @@ $('#gps').onclick=()=>watch==null?startGps():stopGps();
 document.addEventListener('visibilitychange',async()=>{if(watch!=null&&!document.hidden)try{wake=await navigator.wakeLock?.request('screen')}catch{}});
 
 // driver actions
-$('#add').onclick=()=>{const n=$('#kn').value.trim();if(!n)return;
-  const id='k'+Date.now().toString(36),c=newCode();sha(c).then(h=>{
+$('#add').onclick=()=>{const n=$('#kn').value.trim();if(!n)return;const fam=$('#kfam').value,id='k'+Date.now().toString(36);
+  if(fam){const f=S.kids[fam],cs=JSON.parse(localStorage.codes||'{}');if(cs[fam]){cs[id]=cs[fam];localStorage.codes=JSON.stringify(cs)}
+    put('kids/'+id,{name:n,ch:f.ch,st:'wait',ab:false,lat:f.lat??null,lng:f.lng??null});$('#kn').value='';alert(`${n} اتضاف على نفس كود ${f.name}. ولي الأمر يدخل بنفس الكود ويشوف الاتنين.`);return}
+  const c=newCode();sha(c).then(h=>{
     const codes=JSON.parse(localStorage.codes||'{}');codes[id]=c;localStorage.codes=JSON.stringify(codes);
     put('kids/'+id,{name:n,ch:h,st:'wait',ab:false});$('#kn').value='';share(n,c)})};
 function share(n,c){if(confirm(`كود دخول ${n}: ${c}\nتبعته لولي الأمر على واتساب؟`))
   open('https://wa.me/?text='+encodeURIComponent(`كود دخول ${n} في تطبيق باص بدر: ${c}\n${location.href.split('#')[0]}`))}
-window.st=(id,v)=>put(`kids/${id}/st`,v);
+window.st=(id,v)=>{const t=Date.now();put(`kids/${id}/st`,v);put(`kids/${id}/sts`,t);if(v!='wait'&&S.kids[id])put(`log/${today()}/${t}_${id}`,{i:id,n:S.kids[id].name,s:v,ts:t,tr:S.trip||'am'})};
 window.del=id=>confirm('حذف الطفل؟')&&put('kids/'+id,null);
-window.reCode=async id=>{const c=newCode();const codes=JSON.parse(localStorage.codes||'{}');codes[id]=c;localStorage.codes=JSON.stringify(codes);
-  put(`kids/${id}/ch`,await sha(c));share(S.kids[id].name,c)};
+window.reCode=async id=>{const c=newCode(),h=await sha(c),old=S.kids[id].ch,codes=JSON.parse(localStorage.codes||'{}');
+  Object.entries(S.kids).forEach(([i,q])=>{if(q.ch==old){codes[i]=c;put(`kids/${i}/ch`,h)}});localStorage.codes=JSON.stringify(codes);share(S.kids[id].name,c)};
 window.sendCode=id=>{const c=JSON.parse(localStorage.codes||'{}')[id];c?share(S.kids[id].name,c):reCode(id)};
-window.ab=(id,v)=>put(`kids/${id}/ab`,v);
+const today=()=>new Date().toLocaleDateString('en-CA'),isAb=k=>k.ab===today();
+window.ab=(id,v)=>put(`kids/${id}/ab`,v?today():null);
+window.trip=t=>{if(!confirm(t=='am'?'تبدأ رحلة الصباح؟ كل الأطفال هيرجعوا لحالة "مستني".':'تبدأ رحلة العودة؟ كل الأطفال هيبقوا "في المدرسة".'))return;
+  put('trip',t);Object.keys(S.kids).forEach(id=>{put(`kids/${id}/st`,t=='am'?'wait':'school');put(`kids/${id}/sts`,0)})};
+window.done=()=>{const am=(S.trip||'am')=='am';Object.entries(S.kids).forEach(([id,k])=>{if(k.st=='on')st(id,am?'school':'off')})};
+window.useMe=()=>navigator.geolocation.getCurrentPosition(p=>{(sess.ids||[sess.id]).forEach(i=>{put(`kids/${i}/lat`,p.coords.latitude);put(`kids/${i}/lng`,p.coords.longitude)})},e=>alert('تعذر تحديد الموقع: '+e.message),{enableHighAccuracy:true});
+let schM,pickS=false;
+const tm=ts=>new Date(ts).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),lab={on:'ركب',school:'وصل المدرسة',off:'نزل'};
+const autoSchool=c=>{if((S.trip||'am')=='am'&&S.school&&dist(c.latitude,c.longitude,S.school.lat,S.school.lng)<150&&Object.values(S.kids).some(k=>k.st=='on'))done()};
+window.pickSch=()=>{pickS=true;render()};
+window.schMe=()=>navigator.geolocation.getCurrentPosition(p=>put('school',{lat:p.coords.latitude,lng:p.coords.longitude}),e=>alert('تعذر تحديد الموقع: '+e.message),{enableHighAccuracy:true});
+window.sendMsg=t=>{t=t||prompt('اكتب الرسالة للأهالي');if(t)put('msg',{t,ts:Date.now()})};
+window.selKid=i=>{sess.id=i;localStorage.sess=JSON.stringify(sess);render.f=0;render()};
+function notify(t,b){const e=$('#b-evt');e.textContent='🔔 '+b;e.classList.add('show');navigator.vibrate?.([300,150,300]);
+  if(!('Notification'in window)||Notification.permission!='granted')return;
+  const sw=navigator.serviceWorker;
+  if(sw&&sw.controller)sw.ready.then(r=>r.showNotification(t,{body:b,icon:'icons/icon-192.png'}));
+  else try{new Notification(t,{body:b})}catch{}}
 window.setPick=()=>{pick=true;render()};
 
 // render
 function render(){
   const logged=!!sess;$('#login').classList.toggle('hide',logged);$('#app').classList.toggle('hide',!logged);$('#out').classList.toggle('hide',!logged);
   if(!logged)return;
+  const am=(S.trip||'am')=='am';
   if(sess.r=='p'&&!S.kids[sess.id]){if(Object.keys(S.kids).length||fb){sess=null;localStorage.removeItem('sess');return render()}}
   initMap();setTimeout(()=>map.invalidateSize(),50);
   const bus=S.bus,live=bus&&bus.live&&bus.lat;
   if(live){busM?busM.setLatLng([bus.lat,bus.lng]):busM=L.marker([bus.lat,bus.lng],{icon:icon('🚌')}).addTo(map)}
   else if(busM){busM.remove();busM=null}
+  if(S.school){const q=[S.school.lat,S.school.lng];schM?schM.setLatLng(q):schM=L.marker(q,{icon:icon('🏫')}).addTo(map)}else if(schM){schM.remove();schM=null}
   const show=sess.r=='d'?Object.entries(S.kids):[[sess.id,S.kids[sess.id]]].filter(x=>x[1]);
   Object.keys(homeM).forEach(k=>{if(!show.find(s=>s[0]==k)){homeM[k].remove();delete homeM[k]}});
   show.forEach(([id,k])=>{if(k.lat==null)return;const m=homeM[id];m?m.setLatLng([k.lat,k.lng]):homeM[id]=L.marker([k.lat,k.lng],{icon:icon('🏠')}).addTo(map).bindTooltip(k.name)});
@@ -162,26 +192,42 @@ function render(){
   if(sess.r=='d'){
     $('#gpsState').textContent=watch!=null?'🟢 البث شغّال':'البث متوقف';
     $('#gps').textContent=watch!=null?'إيقاف البث':'بدء بث الموقع (GPS)';$('#gps').className=watch!=null?'r':'g';
-    const names={wait:'مستني',on:'راكب',off:'نزل'};
+    $('#tam').className=am?'y':'o';$('#tpm').className=am?'o':'y';$('#bulk').textContent=am?'الكل وصل المدرسة':'الكل نزل';
+    $('#schS').textContent=pickS?'اضغط مكان المدرسة على الخريطة...':S.school?'محددة ✅':'لسه ما اتحددتش';
+    const fv=$('#kfam').value;$('#kfam').innerHTML='<option value="">كود جديد</option>'+show.map(([id,k])=>`<option value="${id}">نفس كود ${esc(k.name)}</option>`).join('');$('#kfam').value=fv;
+    const L=Object.values((S.log||{})[today()]||{}).sort((a,b)=>a.ts-b.ts);
+    $('#logc').innerHTML='<b>سجل النهارده</b>'+(L.length?L.map(x=>`<div class="row"><span class="n">${esc(x.n)}</span><span>${lab[x.s]}</span><span class="mut">${tm(x.ts)}</span></div>`).join(''):'<div class="mut">لسه مفيش تسجيلات.</div>');
+    const names={wait:'مستني',on:'راكب',school:'في المدرسة',off:'نزل'};
     $('#klist').innerHTML='<b>الأطفال</b>'+(show.length?show.map(([id,k])=>`<div class="row"><span class="n">${esc(k.name)}</span>
-      <span class="tag ${k.st=='on'?'on':''}">${names[k.st||'wait']}</span>${k.ab?'<span class="tag ab">غائب</span>':''}${k.lat==null?'<span class="tag">بدون موقع</span>':''}
-      <button class="g" onclick="st('${id}','on')">ركب</button><button class="o" onclick="st('${id}','off')">نزل</button><button class="o" onclick="st('${id}','wait')">إعادة</button>
+      <span class="tag ${k.st=='on'?'on':''}">${names[k.st||'wait']}</span>${isAb(k)?'<span class="tag ab">غائب</span>':''}${k.lat==null?'<span class="tag">بدون موقع</span>':''}
+      <button class="g" onclick="st('${id}','on')">ركب</button><button class="y" onclick="st('${id}','${am?'school':'off'}')">${am?'وصل المدرسة':'نزل'}</button><button class="o" onclick="st('${id}','${am?'wait':'school'}')">إعادة</button>
       <button class="o" onclick="sendCode('${id}')">🔑</button><button class="o" onclick="reCode('${id}')">كود جديد</button><button class="r" onclick="del('${id}')">حذف</button></div>`).join(''):'<div class="mut">لسه مفيش أطفال. أضف أول طفل من فوق.</div>');
   }else{
-    const k=S.kids[sess.id];if(!k)return;
-    let msg='السواق لسه ما بدأش البث.',d=null;
-    if(live&&k.lat!=null){d=dist(bus.lat,bus.lng,k.lat,k.lng);msg=`الباص على بعد ${fmt(d)}، حوالي ${Math.max(1,Math.round(d/417))} دقيقة`}
-    else if(live)msg='الباص شغّال. حدد موقع بيتك على الخريطة عشان نحسب المسافة.';
-    const stt={wait:'مستني الباص',on:'راكب الباص',off:'نزل من الباص'}[k.st||'wait'];
-    $('#par').innerHTML=`<div class="card"><div class="big">${esc(k.name)}</div><div class="tag ${k.st=='on'?'on':''}">${stt}</div>${k.ab?' <span class="tag ab">غائب اليوم</span>':''}
-      <p>${msg}</p>${pick?'<div class="banner show warn">اضغط على الخريطة مكان بيتك</div>':''}
-      <div class="acts"><button class="y" onclick="setPick()">${k.lat==null?'حدد بيتي على الخريطة':'غيّر موقع بيتي'}</button>
-      <button class="${k.ab?'g':'r'}" onclick="ab('${sess.id}',${!k.ab})">${k.ab?'إلغاء الغياب':'تسجيل غياب اليوم'}</button></div></div>`;
-    const near=d!=null&&d<NEAR&&!k.ab&&(k.st||'wait')=='wait';
-    $('#b-near').textContent=near?`🚌 الباص قرّب! على بعد ${fmt(d)}`:'';$('#b-near').classList.toggle('show',near);
-    if(near&&!notified){notified=true;navigator.vibrate?.([300,150,300]);
-      if('Notification'in window&&Notification.permission=='granted')new Notification('الباص قرّب',{body:`على بعد ${fmt(d)} من بيتك`})}
-    if(d!=null&&d>NEAR*1.6)notified=false;
+    const ids=(sess.ids||[sess.id]).filter(i=>S.kids[i]);if(!ids.length)return;
+    if(!ids.includes(sess.id))sess.id=ids[0];
+    let dueMsg='';
+    ids.forEach(i=>{const q=S.kids[i],s0=q.st||'wait',dd=live&&q.lat!=null?dist(bus.lat,bus.lng,q.lat,q.lng):null,
+      e=dd==null?null:Math.max(1,Math.round(dd/(bus.sp>2?bus.sp:6.9)/60)),
+      due=e!=null&&e<=10&&!isAb(q)&&((am&&s0=='wait')||(!am&&s0=='on')),
+      dm=am?`الباص هيوصل بعد حوالي ${e} دقيقة. جهّز ${q.name} 🎒`:`الباص قرّب من البيت (حوالي ${e} دقيقة). استقبل ${q.name}`,
+      nk='n_'+i+today()+(am?'a':'p'),seen=localStorage['s_'+i],
+      em={on:am?'ركب الباص':'ركب باص العودة',school:'وصل المدرسة ✅',off:'نزل من الباص ✅'}[q.st];
+      if(due){dueMsg+=(dueMsg?' • ':'')+dm;if(!localStorage[nk]){localStorage[nk]=1;notify('باص بدر',dm)}}
+      if(q.sts&&String(q.sts)!==seen){localStorage['s_'+i]=q.sts;if(seen!==undefined&&em&&Date.now()-q.sts<6*3600e3)notify('باص بدر',q.name+' '+em)}});
+    $('#b-near').textContent=dueMsg?'🚌 '+dueMsg:'';$('#b-near').classList.toggle('show',!!dueMsg);
+    const mk='m_'+ids[0],ms=localStorage[mk];
+    if(S.msg&&S.msg.ts&&String(S.msg.ts)!==ms){localStorage[mk]=S.msg.ts;if(ms!==undefined&&Date.now()-S.msg.ts<3*3600e3)notify('رسالة من السواق',S.msg.t)}
+    const k=S.kids[sess.id];let txt='السواق لسه ما بدأش البث.',d=null;
+    if(live&&k.lat!=null){d=dist(bus.lat,bus.lng,k.lat,k.lng);txt=`الباص على بعد ${fmt(d)}، حوالي ${Math.max(1,Math.round(d/(bus.sp>2?bus.sp:6.9)/60))} دقيقة`}
+    else if(live)txt='الباص شغّال. حدد موقع بيتك على الخريطة عشان نحسب المسافة.';
+    const stt={wait:'مستني الباص',on:'راكب الباص',school:'في المدرسة ✅',off:'نزل من الباص ✅'}[k.st||'wait'];
+    const mine=Object.values((S.log||{})[today()]||{}).filter(x=>x.i==sess.id).sort((a,b)=>a.ts-b.ts);
+    $('#par').innerHTML=`<div class="card">${ids.length>1?`<div class="acts">${ids.map(i=>`<button class="${i==sess.id?'y':'o'}" onclick="selKid('${i}')">${esc(S.kids[i].name)}</button>`).join('')}</div>`:''}
+      <div class="big">${esc(k.name)}</div><div class="tag ${k.st=='on'?'on':''}">${stt}</div>${isAb(k)?' <span class="tag ab">غائب اليوم</span>':''} <span class="mut">${am?'رحلة الصباح':'رحلة العودة'}</span>
+      <p>${txt}</p>${pick?'<div class="banner show warn">اضغط على الخريطة مكان بيتك</div>':k.lat==null?'<div class="banner show warn">لسه ما حددتش موقع بيتك. من غيره مش هيوصلك تنبيه قبل الباص.</div>':''}
+      <div class="acts"><button class="y" onclick="setPick()">${k.lat==null?'حدد بيتي على الخريطة':'غيّر موقع بيتي'}</button><button class="o" onclick="useMe()">📍 موقعي الحالي</button>
+      <button class="${isAb(k)?'g':'r'}" onclick="ab('${sess.id}',${!isAb(k)})">${isAb(k)?'إلغاء الغياب':'تسجيل غياب اليوم'}</button></div>
+      ${mine.length?'<div style="margin-top:10px"><b>النهارده</b>'+mine.map(x=>`<div class="row"><span class="n">${lab[x.s]}</span><span class="mut">${tm(x.ts)}</span></div>`).join('')+'</div>':''}</div>`;
     if(live&&k.lat!=null&&!render.f){render.f=1;map.fitBounds([[bus.lat,bus.lng],[k.lat,k.lng]],{padding:[40,40]})}
   }
 }
