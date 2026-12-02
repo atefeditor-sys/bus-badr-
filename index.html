@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>باص بدر</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#23272e">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--road:#23272e;--bus:#f6c026;--paper:#fbfaf5;--ok:#2f9e6b;--bad:#d64545;--mut:#6b7078;--line:#e4e1d6}
+*{box-sizing:border-box}
+body{margin:0;font-family:Cairo,system-ui,sans-serif;background:var(--paper);color:var(--road);min-height:100vh}
+header{background:var(--road);color:#fff;display:flex;align-items:center;gap:8px;padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top,0px))}
+header h1{margin:0;font-size:20px;font-weight:900;flex:1}
+header h1 b{background:var(--bus);color:var(--road);padding:0 8px;border-radius:6px;margin-inline-start:6px}
+button{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:9px 14px;font-weight:700;background:var(--road);color:#fff}
+button.y{background:var(--bus);color:var(--road)}button.g{background:var(--ok)}button.r{background:var(--bad)}
+button.l{background:transparent;color:#fff;padding:6px 10px}button.o{background:#fff;color:var(--road);border:2px solid var(--road)}
+input{font:inherit;padding:11px;border:2px solid var(--line);border-radius:10px;width:100%;background:#fff}
+main{max-width:640px;margin:0 auto;padding:14px}
+#login .box{margin-top:20px;display:grid;gap:10px}
+.tabs{display:flex;gap:8px}.tabs button{flex:1;background:#fff;color:var(--road);border:2px solid var(--road)}.tabs button.on{background:var(--bus)}
+#map{height:42vh;border-radius:14px;border:2px solid var(--road);margin-bottom:12px}
+.banner{display:none;padding:10px 12px;border-radius:10px;margin-bottom:10px;font-weight:700}
+.banner.show{display:block}.banner.bad{background:#fde4e4;color:var(--bad)}.banner.ok{background:#dff3e8;color:var(--ok)}.banner.warn{background:#fff3cc}
+.row{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.row .n{flex:1;font-weight:700;min-width:90px}
+.tag{font-size:13px;padding:2px 8px;border-radius:20px;background:var(--line)}
+.tag.on{background:var(--ok);color:#fff}.tag.ab{background:var(--bad);color:#fff}
+.row button{padding:6px 10px;font-size:14px}
+.card{background:#fff;border:2px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}
+.big{font-size:22px;font-weight:900}.mut{color:var(--mut);font-size:14px}
+.bm{font-size:28px;filter:drop-shadow(0 2px 2px #0006)}
+.hide{display:none!important}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+</style>
+</head>
+<body>
+<header><h1>باص<b>بدر</b></h1><button class="l" id="gear" title="إعدادات Firebase">⚙️</button><button class="l hide" id="out">خروج</button></header>
+<main>
+<section id="login">
+  <div class="tabs"><button id="t1" class="on">السواق / المشرفة</button><button id="t2">ولي أمر</button></div>
+  <div class="box">
+    <input id="cred" inputmode="numeric" type="password" placeholder="الرقم السري">
+    <button class="y" id="go">دخول</button>
+    <div class="mut" id="hint">أول دخول للسواق بالرقم 1234، وهيطلب منك تغييره.</div>
+    <div class="mut" id="mode"></div>
+  </div>
+</section>
+<section id="app" class="hide">
+  <div id="b-stale" class="banner bad">⚠️ البث متوقف من أكتر من 90 ثانية. اتأكد إن موبايل السواق شغّال والتطبيق مفتوح.</div>
+  <div id="b-near" class="banner ok"></div>
+  <div id="map"></div>
+  <div id="drv" class="hide">
+    <div class="card"><div class="big" id="gpsState">البث متوقف</div>
+      <div class="acts"><button class="g" id="gps">بدء بث الموقع (GPS)</button><button class="o" id="pin">تغيير الرقم السري</button></div>
+      <div class="mut">سيب الشاشة مفتوحة والتطبيق قدّامك طول الرحلة.</div></div>
+    <div class="card"><b>إضافة طفل</b>
+      <div class="acts"><input id="kn" placeholder="اسم الطفل" style="flex:1"><button class="y" id="add">إضافة</button></div></div>
+    <div class="card" id="klist"></div>
+  </div>
+  <div id="par" class="hide"></div>
+</section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+const $=s=>document.querySelector(s), esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const CENTER=[30.1396,31.7126], NEAR=500, STALE=90000;
+let S={kids:{}}, role='tab1', sess=JSON.parse(localStorage.sess||'null'), fb=null, map, busM, homeM={}, pick=false, watch=null, wake=null, notified=false;
+const fbUrl=localStorage.fburl;
+if(fbUrl&&window.firebase){try{firebase.initializeApp({databaseURL:fbUrl});fb=firebase.database().ref('bus-app');
+ fb.on('value',s=>{S=s.val()||{};S.kids=S.kids||{};render()});}catch(e){fb=null}}
+else{S=JSON.parse(localStorage.busS||'{"kids":{}}');addEventListener('storage',()=>{S=JSON.parse(localStorage.busS);render()})}
+$('#mode').textContent=fb?'🟢 متصل بقاعدة Firebase':'🟠 وضع محلي: يشتغل على الجهاز ده بس. فعّل Firebase من ⚙️';
+function put(path,val){
+  if(fb){fb.child(path).set(val);return}
+  const p=path.split('/');let o=S;for(let i=0;i<p.length-1;i++)o=o[p[i]]??={};
+  val===null?delete o[p.at(-1)]:o[p.at(-1)]=val;localStorage.busS=JSON.stringify(S);render();
+}
+async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('badr:'+t));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+const newCode=()=>String(crypto.getRandomValues(new Uint32Array(1))[0]%900000+100000);
+const dist=(a,b,c,d)=>{const r=x=>x*Math.PI/180,h=Math.sin(r(c-a)/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(r(d-b)/2)**2;return 12742000*Math.asin(Math.sqrt(h))};
+const fmt=m=>m<1000?Math.round(m)+' متر':(m/1000).toFixed(1)+' كم';
+
+// login
+$('#t1').onclick=()=>tab('tab1');$('#t2').onclick=()=>tab('tab2');
+function tab(t){role=t;$('#t1').classList.toggle('on',t=='tab1');$('#t2').classList.toggle('on',t=='tab2');
+  $('#cred').placeholder=t=='tab1'?'الرقم السري':'كود ولي الأمر (6 أرقام)';$('#hint').classList.toggle('hide',t=='tab2')}
+$('#go').onclick=async()=>{
+  const v=$('#cred').value.trim();if(!v)return;
+  if('Notification'in window&&Notification.permission=='default')Notification.requestPermission();
+  const h=await sha(v);
+  if(role=='tab1'){
+    const ok=S.pinHash?h==S.pinHash:v=='1234';
+    if(!ok)return alert('الرقم السري غلط');
+    sess={r:'d'};save();if(!S.pinHash)setTimeout(changePin,300);
+  }else{
+    const id=Object.keys(S.kids).find(k=>S.kids[k].ch==h);
+    if(!id)return alert('الكود غلط');
+    sess={r:'p',id};save();
+  }
+};
+function save(){localStorage.sess=JSON.stringify(sess);$('#cred').value='';render()}
+$('#out').onclick=()=>{stopGps();sess=null;localStorage.removeItem('sess');render()};
+$('#gear').onclick=()=>{const u=prompt('رابط Firebase Realtime Database (مثال: https://xxxx-default-rtdb.firebaseio.com)\nسيبه فاضي للوضع المحلي',localStorage.fburl||'');
+  if(u===null)return;u.trim()?localStorage.fburl=u.trim().replace(/\/$/,''):localStorage.removeItem('fburl');location.reload()};
+async function changePin(){const p=prompt('اكتب رقم سري جديد (4 أرقام على الأقل)');
+  if(p&&p.length>=4)put('pinHash',await sha(p));else if(!S.pinHash)alert('لازم تغيّر الرقم السري 1234 قبل الاستخدام الفعلي')}
+$('#pin').onclick=changePin;
+
+// map
+function initMap(){if(map)return;map=L.map('map').setView(CENTER,13);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap',maxZoom:19}).addTo(map);
+  map.on('click',e=>{if(pick&&sess?.r=='p'){put(`kids/${sess.id}/lat`,e.latlng.lat);put(`kids/${sess.id}/lng`,e.latlng.lng);pick=false;render()}})}
+const icon=e=>L.divIcon({html:`<div class="bm">${e}</div>`,className:'',iconSize:[30,30],iconAnchor:[15,15]});
+
+// gps
+async function startGps(){
+  if(!navigator.geolocation)return alert('الجهاز مش بيدعم GPS');
+  watch=navigator.geolocation.watchPosition(p=>put('bus',{lat:p.coords.latitude,lng:p.coords.longitude,ts:Date.now(),live:true}),
+    e=>alert('تعذر تحديد الموقع: '+e.message),{enableHighAccuracy:true,maximumAge:5000});
+  try{wake=await navigator.wakeLock?.request('screen')}catch{}
+  render()}
+function stopGps(){if(watch!=null){navigator.geolocation.clearWatch(watch);watch=null;put('bus/live',false)}wake?.release?.();wake=null;render()}
+$('#gps').onclick=()=>watch==null?startGps():stopGps();
+document.addEventListener('visibilitychange',async()=>{if(watch!=null&&!document.hidden)try{wake=await navigator.wakeLock?.request('screen')}catch{}});
+
+// driver actions
+$('#add').onclick=()=>{const n=$('#kn').value.trim();if(!n)return;
+  const id='k'+Date.now().toString(36),c=newCode();sha(c).then(h=>{
+    const codes=JSON.parse(localStorage.codes||'{}');codes[id]=c;localStorage.codes=JSON.stringify(codes);
+    put('kids/'+id,{name:n,ch:h,st:'wait',ab:false});$('#kn').value='';share(n,c)})};
+function share(n,c){if(confirm(`كود دخول ${n}: ${c}\nتبعته لولي الأمر على واتساب؟`))
+  open('https://wa.me/?text='+encodeURIComponent(`كود دخول ${n} في تطبيق باص بدر: ${c}\n${location.href.split('#')[0]}`))}
+window.st=(id,v)=>put(`kids/${id}/st`,v);
+window.del=id=>confirm('حذف الطفل؟')&&put('kids/'+id,null);
+window.reCode=async id=>{const c=newCode();const codes=JSON.parse(localStorage.codes||'{}');codes[id]=c;localStorage.codes=JSON.stringify(codes);
+  put(`kids/${id}/ch`,await sha(c));share(S.kids[id].name,c)};
+window.sendCode=id=>{const c=JSON.parse(localStorage.codes||'{}')[id];c?share(S.kids[id].name,c):reCode(id)};
+window.ab=(id,v)=>put(`kids/${id}/ab`,v);
+window.setPick=()=>{pick=true;render()};
+
+// render
+function render(){
+  const logged=!!sess;$('#login').classList.toggle('hide',logged);$('#app').classList.toggle('hide',!logged);$('#out').classList.toggle('hide',!logged);
+  if(!logged)return;
+  if(sess.r=='p'&&!S.kids[sess.id]){if(Object.keys(S.kids).length||fb){sess=null;localStorage.removeItem('sess');return render()}}
+  initMap();setTimeout(()=>map.invalidateSize(),50);
+  const bus=S.bus,live=bus&&bus.live&&bus.lat;
+  if(live){busM?busM.setLatLng([bus.lat,bus.lng]):busM=L.marker([bus.lat,bus.lng],{icon:icon('🚌')}).addTo(map)}
+  else if(busM){busM.remove();busM=null}
+  const show=sess.r=='d'?Object.entries(S.kids):[[sess.id,S.kids[sess.id]]].filter(x=>x[1]);
+  Object.keys(homeM).forEach(k=>{if(!show.find(s=>s[0]==k)){homeM[k].remove();delete homeM[k]}});
+  show.forEach(([id,k])=>{if(k.lat==null)return;const m=homeM[id];m?m.setLatLng([k.lat,k.lng]):homeM[id]=L.marker([k.lat,k.lng],{icon:icon('🏠')}).addTo(map).bindTooltip(k.name)});
+  $('#b-stale').classList.toggle('show',!!(bus&&bus.live&&Date.now()-bus.ts>STALE));
+  $('#drv').classList.toggle('hide',sess.r!='d');$('#par').classList.toggle('hide',sess.r!='p');
+  if(sess.r=='d'){
+    $('#gpsState').textContent=watch!=null?'🟢 البث شغّال':'البث متوقف';
+    $('#gps').textContent=watch!=null?'إيقاف البث':'بدء بث الموقع (GPS)';$('#gps').className=watch!=null?'r':'g';
+    const names={wait:'مستني',on:'راكب',off:'نزل'};
+    $('#klist').innerHTML='<b>الأطفال</b>'+(show.length?show.map(([id,k])=>`<div class="row"><span class="n">${esc(k.name)}</span>
+      <span class="tag ${k.st=='on'?'on':''}">${names[k.st||'wait']}</span>${k.ab?'<span class="tag ab">غائب</span>':''}${k.lat==null?'<span class="tag">بدون موقع</span>':''}
+      <button class="g" onclick="st('${id}','on')">ركب</button><button class="o" onclick="st('${id}','off')">نزل</button><button class="o" onclick="st('${id}','wait')">إعادة</button>
+      <button class="o" onclick="sendCode('${id}')">🔑</button><button class="o" onclick="reCode('${id}')">كود جديد</button><button class="r" onclick="del('${id}')">حذف</button></div>`).join(''):'<div class="mut">لسه مفيش أطفال. أضف أول طفل من فوق.</div>');
+  }else{
+    const k=S.kids[sess.id];if(!k)return;
+    let msg='السواق لسه ما بدأش البث.',d=null;
+    if(live&&k.lat!=null){d=dist(bus.lat,bus.lng,k.lat,k.lng);msg=`الباص على بعد ${fmt(d)}، حوالي ${Math.max(1,Math.round(d/417))} دقيقة`}
+    else if(live)msg='الباص شغّال. حدد موقع بيتك على الخريطة عشان نحسب المسافة.';
+    const stt={wait:'مستني الباص',on:'راكب الباص',off:'نزل من الباص'}[k.st||'wait'];
+    $('#par').innerHTML=`<div class="card"><div class="big">${esc(k.name)}</div><div class="tag ${k.st=='on'?'on':''}">${stt}</div>${k.ab?' <span class="tag ab">غائب اليوم</span>':''}
+      <p>${msg}</p>${pick?'<div class="banner show warn">اضغط على الخريطة مكان بيتك</div>':''}
+      <div class="acts"><button class="y" onclick="setPick()">${k.lat==null?'حدد بيتي على الخريطة':'غيّر موقع بيتي'}</button>
+      <button class="${k.ab?'g':'r'}" onclick="ab('${sess.id}',${!k.ab})">${k.ab?'إلغاء الغياب':'تسجيل غياب اليوم'}</button></div></div>`;
+    const near=d!=null&&d<NEAR&&!k.ab&&(k.st||'wait')=='wait';
+    $('#b-near').textContent=near?`🚌 الباص قرّب! على بعد ${fmt(d)}`:'';$('#b-near').classList.toggle('show',near);
+    if(near&&!notified){notified=true;navigator.vibrate?.([300,150,300]);
+      if('Notification'in window&&Notification.permission=='granted')new Notification('الباص قرّب',{body:`على بعد ${fmt(d)} من بيتك`})}
+    if(d!=null&&d>NEAR*1.6)notified=false;
+    if(live&&k.lat!=null&&!render.f){render.f=1;map.fitBounds([[bus.lat,bus.lng],[k.lat,k.lng]],{padding:[40,40]})}
+  }
+}
+setInterval(()=>sess&&render(),5000);
+render();
+if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js"));
+</script>
+</body>
+</html>
