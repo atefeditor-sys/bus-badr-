@@ -64,8 +64,8 @@ main{max-width:640px;margin:0 auto;padding:14px}
     <div class="card"><b>إضافة طفل</b>
       <div class="acts"><input id="kn" placeholder="اسم الطفل" style="flex:1"><select id="kfam" style="font:inherit;padding:10px;border-radius:10px;border:2px solid var(--line)"></select><button class="y" id="add">إضافة</button></div></div>
     <div class="card"><b>رسالة للأهالي</b><div class="acts"><button class="o" onclick="sendMsg('متأخرين حوالي 10 دقايق')">⏱ متأخرين 10 دقايق</button><button class="r" onclick="sendMsg('🚨 طوارئ: اتصلوا بالسواق فوراً')">🚨 طوارئ</button><button class="o" onclick="sendMsg()">✉️ رسالة</button></div></div>
-    <div class="card"><b>المدرسة</b> <span class="mut" id="schS"></span><div class="acts"><button class="o" onclick="pickSch()">🏫 حدد على الخريطة</button><button class="o" onclick="schMe()">📍 المدرسة = موقعي</button></div>
-      <div class="mut">في رحلة الصباح، لما الباص يوصل المدرسة بيتسجّل وصول كل الركّاب تلقائياً.</div></div>
+    <div class="card"><b>المدرسة</b> <span class="mut" id="schS"></span><div class="acts"><button class="o" onclick="pickSch()">🏫 حدد على الخريطة</button><button class="o" onclick="schMe()">📍 المدرسة = موقعي</button><button class="o" onclick="put('school',null)">رجوع للموقع الافتراضي</button></div>
+      <div class="mut">الصباح: لما الباص يوصل المدرسة بيتسجّل وصول الركّاب وبتوصل رسالة «تم وصول السيارة». العودة: لما تضغط «رحلة العودة» بيبدأ التتبع وبتوصل رسالة «تم بداية رحلة العودة».</div></div>
     <div class="card" id="klist"></div>
     <div class="card" id="logc"></div>
   </div>
@@ -156,12 +156,15 @@ window.sendCode=id=>{const c=JSON.parse(localStorage.codes||'{}')[id];c?share(S.
 const today=()=>new Date().toLocaleDateString('en-CA'),isAb=k=>k.ab===today();
 window.ab=(id,v)=>put(`kids/${id}/ab`,v?today():null);
 window.trip=t=>{if(!confirm(t=='am'?'تبدأ رحلة الصباح؟ كل الأطفال هيرجعوا لحالة "مستني".':'تبدأ رحلة العودة؟ كل الأطفال هيبقوا "في المدرسة".'))return;
-  put('trip',t);Object.keys(S.kids).forEach(id=>{put(`kids/${id}/st`,t=='am'?'wait':'school');put(`kids/${id}/sts`,0)})};
+  put('trip',t);Object.keys(S.kids).forEach(id=>{put(`kids/${id}/st`,t=='am'?'wait':'school');put(`kids/${id}/sts`,0)});if(t=='pm')sendMsg('🏠 تم بداية رحلة العودة. الباص متجه إلى '+SCHOOL_NAME);if(watch==null)startGps()};
 window.done=()=>{const am=(S.trip||'am')=='am';Object.entries(S.kids).forEach(([id,k])=>{if(k.st=='on')st(id,am?'school':'off')})};
 window.useMe=()=>navigator.geolocation.getCurrentPosition(p=>{(sess.ids||[sess.id]).forEach(i=>{put(`kids/${i}/lat`,p.coords.latitude);put(`kids/${i}/lng`,p.coords.longitude)})},e=>alert('تعذر تحديد الموقع: '+e.message),{enableHighAccuracy:true});
 let schM,pickS=false;
 const tm=ts=>new Date(ts).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),lab={on:'ركب',school:'وصل المدرسة',off:'نزل'};
-const autoSchool=c=>{if((S.trip||'am')=='am'&&S.school&&dist(c.latitude,c.longitude,S.school.lat,S.school.lng)<150&&Object.values(S.kids).some(k=>k.st=='on'))done()};
+const SCHOOL_NAME='المدرسة المصرية اليابانية بدر 1',sch=()=>S.school||{lat:30.156473,lng:31.7055797};
+const autoSchool=c=>{const s=sch();if(dist(c.latitude,c.longitude,s.lat,s.lng)>200)return;
+  if((S.trip||'am')=='am'){if(S.amDone!==today()&&Object.values(S.kids).some(k=>k.st=='on')){put('amDone',today());done();sendMsg('🏫 تم وصول السيارة إلى '+SCHOOL_NAME)}}
+  else if(S.pmDone!==today()){put('pmDone',today());sendMsg('🚌 وصل الباص إلى '+SCHOOL_NAME+' لاستلام الأطفال')}};
 window.pickSch=()=>{pickS=true;render()};
 window.schMe=()=>navigator.geolocation.getCurrentPosition(p=>put('school',{lat:p.coords.latitude,lng:p.coords.longitude}),e=>alert('تعذر تحديد الموقع: '+e.message),{enableHighAccuracy:true});
 window.sendMsg=t=>{t=t||prompt('اكتب الرسالة للأهالي');if(t)put('msg',{t,ts:Date.now()})};
@@ -183,7 +186,7 @@ function render(){
   const bus=S.bus,live=bus&&bus.live&&bus.lat;
   if(live){busM?busM.setLatLng([bus.lat,bus.lng]):busM=L.marker([bus.lat,bus.lng],{icon:icon('🚌')}).addTo(map)}
   else if(busM){busM.remove();busM=null}
-  if(S.school){const q=[S.school.lat,S.school.lng];schM?schM.setLatLng(q):schM=L.marker(q,{icon:icon('🏫')}).addTo(map)}else if(schM){schM.remove();schM=null}
+  {const s=sch(),q=[s.lat,s.lng];schM?schM.setLatLng(q):schM=L.marker(q,{icon:icon('🏫')}).addTo(map).bindTooltip(SCHOOL_NAME)}
   const show=sess.r=='d'?Object.entries(S.kids):[[sess.id,S.kids[sess.id]]].filter(x=>x[1]);
   Object.keys(homeM).forEach(k=>{if(!show.find(s=>s[0]==k)){homeM[k].remove();delete homeM[k]}});
   show.forEach(([id,k])=>{if(k.lat==null)return;const m=homeM[id];m?m.setLatLng([k.lat,k.lng]):homeM[id]=L.marker([k.lat,k.lng],{icon:icon('🏠')}).addTo(map).bindTooltip(k.name)});
@@ -193,7 +196,7 @@ function render(){
     $('#gpsState').textContent=watch!=null?'🟢 البث شغّال':'البث متوقف';
     $('#gps').textContent=watch!=null?'إيقاف البث':'بدء بث الموقع (GPS)';$('#gps').className=watch!=null?'r':'g';
     $('#tam').className=am?'y':'o';$('#tpm').className=am?'o':'y';$('#bulk').textContent=am?'الكل وصل المدرسة':'الكل نزل';
-    $('#schS').textContent=pickS?'اضغط مكان المدرسة على الخريطة...':S.school?'محددة ✅':'لسه ما اتحددتش';
+    $('#schS').textContent=pickS?'اضغط مكان المدرسة على الخريطة...':SCHOOL_NAME+(S.school?' (موقع مخصص ✅)':' ✅');
     const fv=$('#kfam').value;$('#kfam').innerHTML='<option value="">كود جديد</option>'+show.map(([id,k])=>`<option value="${id}">نفس كود ${esc(k.name)}</option>`).join('');$('#kfam').value=fv;
     const L=Object.values((S.log||{})[today()]||{}).sort((a,b)=>a.ts-b.ts);
     $('#logc').innerHTML='<b>سجل النهارده</b>'+(L.length?L.map(x=>`<div class="row"><span class="n">${esc(x.n)}</span><span>${lab[x.s]}</span><span class="mut">${tm(x.ts)}</span></div>`).join(''):'<div class="mut">لسه مفيش تسجيلات.</div>');
