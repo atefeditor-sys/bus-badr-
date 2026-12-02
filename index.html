@@ -84,11 +84,12 @@ const hm=location.hash.match(/fb=([^&]+)/);
 if(hm){try{const u=decodeURIComponent(hm[1]);if(/^https:\/\/[^\s]+(firebaseio\.com|firebasedatabase\.app)/.test(u))localStorage.fburl=u.replace(/\/$/,'')}catch{}history.replaceState(null,'',location.pathname)}
 const fbUrl=localStorage.fburl||FB_DEFAULT;
 if(fbUrl&&window.firebase){try{firebase.initializeApp({databaseURL:fbUrl});fb=firebase.database().ref('bus-app');
- fb.on('value',s=>{S=s.val()||{};S.kids=S.kids||{};render()});}catch(e){fb=null}}
+ fb.on('value',s=>{S=s.val()||{};S.kids=S.kids||{};render()});
+ firebase.database().ref('.info/connected').on('value',s=>{$('#mode').textContent=s.val()?'🟢 متصل فعلاً بقاعدة Firebase':'🟠 مش قادر يتصل بالقاعدة. راجع رابط Firebase'});}catch(e){fb=null}}
 else{S=JSON.parse(localStorage.busS||'{"kids":{}}');addEventListener('storage',()=>{S=JSON.parse(localStorage.busS);render()})}
-$('#mode').textContent=fb?'🟢 متصل بقاعدة Firebase':'🟠 وضع محلي: يشتغل على الجهاز ده بس. فعّل Firebase من ⚙️';
+$('#mode').textContent=fb?'⏳ جاري الاتصال بقاعدة Firebase...':'🟠 وضع محلي: يشتغل على الجهاز ده بس. فعّل Firebase من ⚙️';
 function put(path,val){
-  if(fb){fb.child(path).set(val);return}
+  if(fb){fb.child(path).set(val).catch(e=>alert('تعذر الحفظ في Firebase: '+e.message));return}
   const p=path.split('/');let o=S;for(let i=0;i<p.length-1;i++)o=o[p[i]]??={};
   val===null?delete o[p.at(-1)]:o[p.at(-1)]=val;localStorage.busS=JSON.stringify(S);render();
 }
